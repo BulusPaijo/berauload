@@ -1,7 +1,8 @@
 import {useEffect,useState} from 'react';
-import {api,activeUnitId} from '../../api';
+import {api,apiCached,activeUnitId} from '../../api';
 import type {User} from '../../api';
-import type {Definitions,Feeder} from './types';
+import type {Definitions,Feeder,Page,Substation} from './types';
+import {cacheSet} from '../../offline/db';
 import InputGrid from './InputGrid';
 import MobileVisitForm from './MobileVisitForm';
 import MasterPanel from './MasterPanel';
@@ -24,8 +25,10 @@ export default function SubstationsPage({user,readonly,level}:Props){
  const [focused,setFocused]=useState<number|string|undefined>();
  const unitId=activeUnitId();
  const navigate=(next:string,id?:number|string)=>{setFocused(id);setTab(next);const q=new URLSearchParams(location.search);q.set('gardu_tab',next);if(next==='analysis'&&typeof id==='string')q.set('text',id);history.replaceState(null,'',location.pathname+'?'+q);};
- function reload(){Promise.all([api<Definitions>('/substations/definitions'),
-  api<Feeder[]>('/substations/feeders')]).then(([d,f])=>{setDefs(d);setFeeders(f);setError('')}).catch(e=>setError(message(e)))}
+ function reload(){const u=unitId??0;Promise.all([apiCached<Definitions>(`substations:defs:${u}`,'/substations/definitions'),
+  apiCached<Feeder[]>(`substations:feeders:${u}`,'/substations/feeders')]).then(([d,f])=>{setDefs(d);setFeeders(f);setError('')}).catch(e=>setError(message(e)));
+  if(typeof navigator==='undefined'||navigator.onLine){api<Page<Substation>>('/substations/master?page_size=500&active=true').then(r=>cacheSet(`substations:master:${u}`,r.items)).catch(()=>{});}
+ }
  useEffect(reload,[unitId]);
  const canVerify=user.role==='admin'||user.role==='verifier';
  const onUnit=level!=='up3';

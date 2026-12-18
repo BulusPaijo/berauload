@@ -1,12 +1,14 @@
 import {useEffect,useState} from 'react';
-import {api,activeUnitId,isoWita} from '../../api';
-import type {Definitions,Page,Substation,Visit} from './types';
+import {api,apiCached,activeUnitId,isoWita} from '../../api';
+import type {Definitions,Substation,Visit} from './types';
 import {parseNumber,mobileSections,filledCount} from './grid.mjs';
 import './mobile-form.css';
 import GarduPicker from './GarduPicker';
 import {useScope} from './scope';
 import ResultPanel from './formulas/ResultPanel';
 import type {CalcResults} from './formulas/types';
+import {cacheGet,cacheSet} from '../../offline/db';
+import {enqueueOffline,getQueuedItem,isOfflineError} from '../../offline/sync';
 const msg=(e:unknown)=>e instanceof Error?e.message:String(e);
 const key=(code:string,line:number)=>`${code}:${line}`;
 export default function MobileVisitForm({defs,readonly,initialStationId}:{defs:Definitions;readonly:boolean;initialStationId?:number}){
@@ -18,28 +20,83 @@ export default function MobileVisitForm({defs,readonly,initialStationId}:{defs:D
  const [message,setMessage]=useState('');
  const [calculated,setCalculated]=useState<CalcResults|null>(null);
  const scope=useScope();
- useEffect(()=>{setGardus([]);if(initialStationId)api<{master:Substation}>(`/substations/master/${initialStationId}`).then(x=>setGardus([x.master])).catch(e=>setMessage(msg(e)));},[unitId,initialStationId]);
+ useEffect(()=>{setGardus([]);if(initialStationId)apiCached<{master:Substation}>(`substations:station:${unitId}:${initialStationId}`,`/substations/master/${initialStationId}`).then(x=>setGardus([x.master])).catch(e=>setMessage(msg(e)));},[unitId,initialStationId]);
  useEffect(()=>{if(!selected)return;
-  api<{items:Visit[]}>(`/substations/measurements/grid?day=${day}&session=${session}&ids=${selected}`).then(r=>{
-   const entry=r.items[0]||null;setVisit(entry);setCalculated(null);
-   if(entry)api<CalcResults>(`/substations/calculations/measurements/${entry.id}/results`).then(setCalculated).catch(()=>{});
+  let live=true;
+  const qId=`substation_visit:${unitId}:${selected}:${day}:${session}`;
+  const visitCacheKey=`substations:visit:${unitId}:${selected}:${day}:${session}`;
+  const applyValuesFromVisit=(entry:Visit|null)=>{
    const byId=new Map(defs.params.map(p=>[p.id,p.code]));
    const result:Record<string,string>={};
    for(const val of entry?.values||[])result[key(byId.get(val.param_id)||'',val.line_no)]=
     val.flag?'@'+val.flag:val.value==null?'':String(val.value);
    setValues(result);
-  }).catch(e=>setMessage(msg(e)))},[selected,day,session]);
+  };
+  const load=async()=>{
+   const queued=await getQueuedItem(qId);
+   if(queued&&live){
+    const body=queued.body as {technician?:string;note?:string;values?:{code:string;line_no:number;value:number|null;flag:string|null}[]};
+    setVisit(null);setCalculated(null);
+    if(typeof body.technician==='string')setTechnician(body.technician);
+    if(typeof body.note==='string')setNote(body.note);
+    const result:Record<string,string>={};
+    for(const p of body.values||[])result[key(p.code,p.line_no)]=p.flag?'@'+p.flag:p.value==null?'':String(p.value);
+    setValues(result);
+    setMessage('Menampilkan data antrean offline (belum terkirim ke server).');
+    return;
+   }
+   try{
+    const r=await api<{items:Visit[]}>(`/substations/measurements/grid?day=${day}&session=${session}&ids=${selected}`);
+    if(!live)return;
+    const entry=r.items[0]||null;setVisit(entry);setCalculated(null);setMessage('');
+    void cacheSet(visitCacheKey,entry);
+    if(entry)api<CalcResults>(`/substations/calculations/measurements/${entry.id}/results`).then(c=>live&&setCalculated(c)).catch(()=>{});
+    applyValuesFromVisit(entry);
+   }catch(e){
+    if(!live)return;
+    if(isOfflineError(e)){
+     const cached=await cacheGet<Visit|null>(visitCacheKey);
+     if(!live)return;
+     setVisit(cached);setCalculated(null);
+     applyValuesFromVisit(cached);
+     setMessage(cached?'Mode offline: menampilkan data terakhir dari cache.':'Mode offline: siap mengisi pengukuran baru.');
+    }else{setMessage(msg(e));}
+   }
+  };
+  void load();
+  return()=>{live=false};
+ },[selected,day,session,unitId]);
  const gardu=gardus.find(x=>x.id===selected);
  async function save(){if(!gardu)return;
-  try{const patches=Object.entries(values).map(([combined,raw])=>{
+  const patches=Object.entries(values).map(([combined,raw])=>{
    const [code,line]=combined.split(':');return {code,line_no:Number(line),
     value:raw.startsWith('@')?null:parseNumber(raw),flag:raw.startsWith('@')?raw.slice(1):null};
   });
-  const result=await api<{measurement:Visit,status:string;calculated:CalcResults}>('/substations/measurements',{
-   method:'PUT',body:JSON.stringify({substation_id:selected,measured_on:day,session,
-   technician,note,revision:visit?.revision??null,values:patches})});
-  setVisit(result.measurement);setCalculated(result.calculated);setMessage(result.status==='unchanged'?'Tidak ada perubahan':'Pengukuran tersimpan');
-  }catch(e){setMessage(msg(e))}}
+  const payload={substation_id:selected,measured_on:day,session,
+   technician,note,revision:visit?.revision??null,values:patches};
+  const queueSave=async()=>{
+   await enqueueOffline({
+    id:`substation_visit:${unitId}:${selected}:${day}:${session}`,
+    kind:'substation_visit',
+    unitId,
+    label:`${gardu.code} (${day} · ${session})`,
+    path:'/api/substations/measurements',
+    method:'PUT',
+    body:payload,
+   });
+   setMessage('Tersimpan di antrean offline. Akan otomatis terkirim saat sinyal kembali.');
+  };
+  if(typeof navigator!=='undefined'&&!navigator.onLine){await queueSave();return;}
+  try{
+   const result=await api<{measurement:Visit,status:string;calculated:CalcResults}>('/substations/measurements',{
+    method:'PUT',body:JSON.stringify(payload)});
+   setVisit(result.measurement);setCalculated(result.calculated);
+   void cacheSet(`substations:visit:${unitId}:${selected}:${day}:${session}`,result.measurement);
+   setMessage(result.status==='unchanged'?'Tidak ada perubahan':'Pengukuran tersimpan');
+  }catch(e){
+   if(isOfflineError(e)){await queueSave();return;}
+   setMessage(msg(e));
+  }}
  const locked=readonly||visit?.state==='verified';
  const sections=gardu?mobileSections(defs.params.filter(p=>p.active),gardu.line_count):[];
  const flags=defs.flags.filter(f=>f.active);

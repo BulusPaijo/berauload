@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react';
-import {api,setActiveUnit, type User} from '../../api';
+import {apiCached,setActiveUnit, type User} from '../../api';
 import {pickUnit,flattenUnits, type UnitNode} from './unitSelection.mjs';
 export default function useActiveUnit(user:User|null,beforeSwitch:()=>boolean,onError:(error:string)=>void){
  const [unitTree,setUnitTree]=useState<UnitNode[]>([]);
@@ -9,7 +9,7 @@ export default function useActiveUnit(user:User|null,beforeSwitch:()=>boolean,on
  useEffect(()=>{
   if(!user){setActiveUnit(null);setUnit(null);setUnitReady(false);return;}
   let cancelled=false;setUnitReady(false);setUnit(null);setUnitTree([]);setActiveUnit(null);
-  api<UnitNode[]>('/org-units/selectable').then(tree=>{
+  apiCached<UnitNode[]>(`org:selectable:${user.id}`,'/org-units/selectable').then(tree=>{
    if(cancelled)return;
    let saved:number|null=null;
    try{const stored=localStorage.getItem(`berauload:unit:${user.id}`);

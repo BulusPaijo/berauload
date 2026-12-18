@@ -1,8 +1,10 @@
 import {useEffect,useState} from 'react';
 import type {ReactNode} from 'react';
 import {AlertCircle,CheckCircle2,RefreshCw,Save,ShieldCheck} from 'lucide-react';
-import {api,unitCacheKey,isoWita,num,qs} from '../../api';
+import {api,apiCached,unitCacheKey,isoWita,num,qs} from '../../api';
 import type {Catalog,DayData,User} from '../../api';
+import {cacheSet} from '../../offline/db';
+import {isOfflineError} from '../../offline/sync';
 import type {InputFormConfig} from './types';
 import {DEFAULT_TABS} from './types';
 import './input-form.css';
@@ -21,14 +23,19 @@ export default function InputPage({catalog,user,unitLevel}:{catalog:Catalog,user
  const [busy,setBusy]=useState(false),[saving,setSaving]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
  const canEdit=['admin','operator','verifier'].includes(user.role)&&unitLevel!=='up3'&&data?.status==='draft';
  const auto=useHourlyAutosave(day,user,canEdit,(hour,values,computed)=>{
-  setData(old=>old?{...old,hours:old.hours.map(row=>{
-    if(row.hour!==hour)return row;
-    const merged={...row.values};
-    for(const [code,value] of Object.entries({...values,...computed})){
-      if(value===null)delete merged[code];else merged[code]=value;
-    }
-    return {...row,values:merged};
-  })}:old);
+  setData(old=>{
+   if(!old)return old;
+   const next={...old,hours:old.hours.map(row=>{
+     if(row.hour!==hour)return row;
+     const merged={...row.values};
+     for(const [code,value] of Object.entries({...values,...computed})){
+       if(value===null)delete merged[code];else merged[code]=value;
+     }
+     return {...row,values:merged};
+   })};
+   void cacheSet(unitCacheKey(`records:day:${day}`),next);
+   return next;
+  });
  });
  const {drafts,dirtyHours}=auto;
  const [layout,setLayout]=useState<InputFormConfig|null>(null);
@@ -36,7 +43,7 @@ export default function InputPage({catalog,user,unitLevel}:{catalog:Catalog,user
  const [actors,setActors]=useState<{status:string;verified_by?:{name:string;admin_global:boolean}|null;finalized_by?:{name:string;admin_global:boolean}|null;draft_kps?:{id:number;name:string}[];source_changed_after_final?:boolean;changed_sources?:number[]}|null>(null);
  const [treeResult,setTreeResult]=useState<{unit_code:string;result:string;reason:string|null;status:string}[]|null>(null);
  useEffect(()=>{let ok=true;
-  api<InputFormConfig>('/input-form/config').then(v=>{if(ok){setLayout(v);setLayoutError('');}})
+  apiCached<InputFormConfig>(unitCacheKey('input-form:config'),'/input-form/config').then(v=>{if(ok){setLayout(v);setLayoutError('');}})
     .catch(e=>{if(ok)setLayoutError(messageOf(e));});
   return()=>{ok=false};
  },[catalog]);
@@ -48,7 +55,7 @@ export default function InputPage({catalog,user,unitLevel}:{catalog:Catalog,user
   const tab=position?.tab_code||m.group;
   return m.active&&tab===group&&(position?.visible??m.code!=='daya_mampu_sistem_kw');
  }).sort((a,b)=>(placementByCode.get(a.code)?.display_order??a.id)-(placementByCode.get(b.code)?.display_order??b.id));
- function refresh(){setBusy(true);setError('');api<any>(`/days/${day}/status`).then(setActors).catch(()=>setActors(null));api<DayData>(`/records/day?${qs({day})}`).then(r=>{setData(r);auto.loaded(r)}).catch(e=>setError(messageOf(e))).finally(()=>setBusy(false))}
+ function refresh(){setBusy(true);setError('');api<any>(`/days/${day}/status`).then(setActors).catch(()=>setActors(null));apiCached<DayData>(unitCacheKey(`records:day:${day}`),`/records/day?${qs({day})}`).then(r=>{setData(r);auto.loaded(r)}).catch(e=>{if(isOfflineError(e)){const emptyDay:DayData={date:day,status:'draft',filled_hours:0,hours:Array.from({length:24},(_,hour)=>({hour,values:{},sources:{}}))};setData(emptyDay);auto.loaded(emptyDay);setNotice('Mode offline: mengisi draf baru (akan otomatis terkirim saat sinyal kembali).');}else{setError(messageOf(e))}}).finally(()=>setBusy(false))}
  useEffect(()=>{sessionStorage.setItem(unitCacheKey('berauload_day'),day);refresh()},[day]);
  async function saveAll(){if(!dirtyHours.length)return;setSaving(true);setError('');
   try{await auto.saveAll();setNotice('Permintaan simpan semua telah diproses. Periksa status tiap jam.');}

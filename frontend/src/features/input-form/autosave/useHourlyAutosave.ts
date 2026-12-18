@@ -4,6 +4,7 @@ import type {DayData,User} from '../../../api';
 import {HourQueue,backupKey,parseCell,readBackup,saveBackup} from './core.mjs';
 import type {Backup} from './core.mjs';
 import {setDirty} from './sessionActivity.mjs';
+import {enqueueOffline,isOfflineError} from '../../../offline/sync';
 
 type Conflict={kode:string;nilai_anda:number|null;nilai_server:number|null;
  diubah_oleh:string|null;waktu:string|null};
@@ -42,8 +43,37 @@ export function useHourlyAutosave(day:string,user:User,enabled:boolean,
     values[code]=parseCell(raw);base[code]=baseRef.current[k]??null;raws[k]=raw;}}
   catch(e){setError(msg(e));throw {status:422};}
   const overwrite=overridesRef.current[hour]||[];
-  const response=await apiFetch(`/api/records/${day}/${hour}`,{
-   method:'PUT',body:JSON.stringify({values,base,overrides:overwrite})});
+  const enqueueHour=async()=>{
+   await enqueueOffline({
+    id:`system_load:${unitId}:${day}:${hour}`,
+    kind:'system_load',
+    unitId,
+    label:`Beban sistem ${day} jam ${String(hour).padStart(2,'0')}:00`,
+    path:`/api/records/${day}/${hour}`,
+    method:'PUT',
+    body:{values,base,overrides:overwrite},
+   });
+   const newer={...draftsRef.current};
+   for(const [k,raw] of fields){const code=k.slice(k.indexOf(':')+1);
+    baseRef.current[k]=values[code];
+    if(newer[k]===raw)delete newer[k];
+   }
+   draftsRef.current=newer;setDrafts(newer);
+   overridesRef.current[hour]=[];
+   onSavedRef.current(hour,values,{});
+   persist();
+   offlineHoursRef.current.add(hour);
+   setStatuses(v=>({...v,[hour]:'antrean offline'}));
+  };
+  if(typeof navigator!=='undefined'&&!navigator.onLine){await enqueueHour();return;}
+  let response:Response;
+  try{
+   response=await apiFetch(`/api/records/${day}/${hour}`,{
+    method:'PUT',body:JSON.stringify({values,base,overrides:overwrite})});
+  }catch(e){
+   if(isOfflineError(e)){await enqueueHour();return;}
+   throw e;
+  }
   if(!response.ok){const body=await response.json().catch(()=>({}));
    const detail=body.detail??body;
    if(response.status===409){if(Array.isArray(detail.conflicts))
@@ -65,9 +95,14 @@ export function useHourlyAutosave(day:string,user:User,enabled:boolean,
   persist();
  }
  const overridesRef=useRef<Record<number,string[]>>({});
+ const offlineHoursRef=useRef<Set<number>>(new Set());
  const queue=useMemo(()=>new HourQueue(transmit,(hour,status)=>{
-   setStatuses(v=>({...v,[hour]:status==='tersimpan'
-     ?`tersimpan ${new Date().toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Makassar'})}`:status}));
+   const label=status==='tersimpan'&&offlineHoursRef.current.delete(hour)
+     ?'antrean offline'
+     :status==='tersimpan'
+       ?`tersimpan ${new Date().toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Makassar'})}`
+       :status;
+   setStatuses(v=>({...v,[hour]:label}));
  },3000),[day,user.id,unitId]);
  useEffect(()=>()=>{queue.stop();persist()},[queue]);
  useEffect(()=>{setDirty(Object.keys(drafts).length>0);

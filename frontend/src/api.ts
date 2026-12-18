@@ -24,6 +24,7 @@ export async function apiFetch(path:string,init:RequestInit={}):Promise<Response
   try{return await fetch(path,{...init,headers,credentials:'same-origin'});}
   catch{throw new Error('Tidak dapat menghubungi server. Periksa jaringan.');}
 }
+import {cacheGet,cacheSet} from './offline/db';
 export async function api<T=any>(path:string,init:RequestInit={}):Promise<T>{
   const response=await apiFetch('/api'+path,init);
   if(!response.ok){const data=await response.json().catch(()=>({}));
@@ -31,6 +32,21 @@ export async function api<T=any>(path:string,init:RequestInit={}):Promise<T>{
     throw new Error(detail||`HTTP ${response.status}`);
   }
   return response.json() as Promise<T>;
+}
+export async function apiCached<T=any>(cacheKey:string,path:string):Promise<T>{
+  try{
+    const data=await api<T>(path);
+    void cacheSet(cacheKey,data);
+    return data;
+  }catch(err){
+    const msg=err instanceof Error?err.message:String(err);
+    const offline=(typeof navigator!=='undefined'&&!navigator.onLine)||msg.includes('Tidak dapat menghubungi server');
+    if(offline){
+      const cached=await cacheGet<T>(cacheKey);
+      if(cached!==null)return cached;
+    }
+    throw err;
+  }
 }
 export async function downloadApi(path:string,filename:string){
  const result=await apiFetch('/api'+path);

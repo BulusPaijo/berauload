@@ -1,0 +1,120 @@
+.offline-bar {
+  border-radius: 12px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+.offline-bar.is-offline {
+  background: #fffbeb;
+  border-color: #f59e0b;
+  color: #78350f;
+}
+
+.offline-bar.has-queue {
+  background: #eff6ff;
+  border-color: #3b82f6;
+  color: #1e3a8a;
+}
+
+.offline-bar.is-synced {
+  background: #ecfdf5;
+  border-color: #10b981;
+  color: #065f46;
+}
+
+.offline-bar-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.offline-bar-info {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.offline-bar-info strong {
+  display: block;
+  font-size: 0.92rem;
+}
+
+.offline-bar-info span {
+  display: block;
+  font-size: 0.82rem;
+  opacity: 0.9;
+}
+
+.offline-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.offline-relogin {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed rgba(0, 0, 0, 0.15);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.85rem;
+}
+
+.offline-relogin-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.offline-relogin-row input {
+  max-width: 220px;
+}
+
+.offline-err {
+  color: #b91c1c;
+  display: block;
+}
+
+.offline-queue-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 10px 0 0;
+  border-top: 1px dashed rgba(0, 0, 0, 0.15);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.offline-queue-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: rgba(255, 255, 255, 0.75);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.offline-queue-list li.is-conflict {
+  border-color: #ef4444;
+  background: #fef2f2;
+}
+
+.offline-q-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.84rem;
+}
+
+.offline-q-meta small {
+  color: #475569;
+  font-size: 0.78rem;
+}

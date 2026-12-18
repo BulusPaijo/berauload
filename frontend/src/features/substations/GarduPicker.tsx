@@ -1,16 +1,28 @@
 import {useEffect,useRef,useState} from 'react';
-import {api} from '../../api';
+import {activeUnitId,api} from '../../api';
 import type {Page,Substation} from './types';
+import {cacheGet} from '../../offline/db';
 
 type Props={value:Substation|null;onPick:(s:Substation)=>void;allowed:number[]};
-/** Search by gardu number or name (server-side, works for thousands of gardu). */
+/** Search by gardu number or name (server-side when online, IndexedDB cache when offline). */
 export default function GarduPicker({value,onPick,allowed}:Props){
  const [q,setQ]=useState(''),[items,setItems]=useState<Substation[]>([]),[open,setOpen]=useState(false),[busy,setBusy]=useState(false),[active,setActive]=useState(0);
  const timer=useRef<number>(0);
+ const unitId=activeUnitId()??0;
  useEffect(()=>{if(!open)return;window.clearTimeout(timer.current);
-  timer.current=window.setTimeout(()=>{setBusy(true);api<Page<Substation>>('/substations/master?'+new URLSearchParams({q,page_size:'30',active:'true'}))
-   .then(r=>{setItems(r.items.filter(x=>allowed.includes(x.unit_id)));setActive(0)}).catch(()=>setItems([])).finally(()=>setBusy(false))},q?250:0);
-  return()=>window.clearTimeout(timer.current);},[q,open,allowed.join(',')]);
+  timer.current=window.setTimeout(()=>{setBusy(true);
+   const filterLocal=async()=>{
+    const cached=await cacheGet<Substation[]>(`substations:master:${unitId}`);
+    const needle=q.trim().toLowerCase();
+    const list=(cached||[]).filter(x=>(!allowed.length||allowed.includes(x.unit_id))&&(!needle||x.code.toLowerCase().includes(needle)||x.name.toLowerCase().includes(needle))).slice(0,30);
+    setItems(list);setActive(0);
+   };
+   if(typeof navigator!=='undefined'&&!navigator.onLine){filterLocal().finally(()=>setBusy(false));return;}
+   api<Page<Substation>>('/substations/master?'+new URLSearchParams({q,page_size:'30',active:'true'}))
+    .then(r=>{setItems(r.items.filter(x=>allowed.includes(x.unit_id)));setActive(0)})
+    .catch(()=>filterLocal())
+    .finally(()=>setBusy(false))},q?250:0);
+  return()=>window.clearTimeout(timer.current);},[q,open,allowed.join(','),unitId]);
  const pick=(s:Substation)=>{onPick(s);setQ('');setOpen(false)};
  return <div className="mf-pick">
   {value&&!open?<button className="mf-picked" onClick={()=>setOpen(true)} aria-label="Ganti gardu"><b>{value.code}</b><span>{value.name}</span><em>Ganti</em></button>
