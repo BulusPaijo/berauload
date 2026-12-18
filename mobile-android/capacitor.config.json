@@ -1,0 +1,15 @@
+{
+  "appId": "id.my.up3berau.berauload",
+  "appName": "BerauLoad",
+  "webDir": "www",
+  "server": {
+    "url": "https://jaringan.up3berau.my.id",
+    "androidScheme": "https",
+    "cleartext": false
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  }
+}

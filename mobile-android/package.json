@@ -1,0 +1,17 @@
+{
+  "name": "berauload-android",
+  "version": "1.6.0",
+  "private": true,
+  "description": "Android APK wrapper for BerauLoad (https://jaringan.up3berau.my.id) using Capacitor",
+  "scripts": {
+    "cap:sync": "npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.4.3",
+    "@capacitor/app": "^7.1.0",
+    "@capacitor/core": "^7.4.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.4.3"
+  }
+}

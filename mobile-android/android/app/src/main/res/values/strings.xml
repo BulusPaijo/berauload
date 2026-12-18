@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">BerauLoad</string>
+    <string name="title_activity_main">BerauLoad</string>
+    <string name="package_name">id.my.up3berau.berauload</string>
+    <string name="custom_url_scheme">id.my.up3berau.berauload</string>
+</resources>
